@@ -1,13 +1,11 @@
-#!/data/data/com.termux/files/usr/bin/python
+#!/data/data/com.termux/files/usr/bin/python3
 import time, sys, re, json, threading, os, csv
 from datetime import datetime
 from urllib.parse import urljoin, urlparse
 from collections import deque
-from selenium import webdriver
-from selenium.webdriver.firefox.options import Options
-from selenium.webdriver.firefox.service import Service
-from selenium.webdriver.common.by import By
 import urllib.request
+import requests
+from bs4 import BeautifulSoup
 
 print("""\033[96m
 █░░ █▀ ▄▀▄
@@ -32,13 +30,14 @@ TEST_LIVE   = True
 EXPORT_JSON = True
 EXPORT_CSV  = True
 
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/91.0 Safari/537.36"
+}
+
 def check_live(url, timeout=5):
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        res = urllib.request.urlopen(req, timeout=timeout)
-        return res.status, True
-    except urllib.error.HTTPError as e:
-        return e.code, False
+        res = requests.head(url, headers=HEADERS, timeout=timeout, allow_redirects=True)
+        return res.status_code, res.status_code < 400
     except:
         return None, False
 
@@ -93,13 +92,6 @@ def run_scan():
 
     threading.Thread(target=loading, daemon=True).start()
 
-    service = Service("/data/data/com.termux/files/usr/bin/geckodriver")
-    options = Options()
-    options.add_argument("--headless")
-    options.add_argument("--no-sandbox")
-    options.add_argument("--disable-dev-shm-usage")
-    driver = webdriver.Firefox(service=service, options=options)
-
     visited   = set()
     seen_urls = set()
     apis      = []
@@ -139,13 +131,12 @@ def run_scan():
             if current in visited:
                 continue
             visited.add(current)
+
             try:
-                driver.get(current)
-                time.sleep(2)
-                for _ in range(5):
-                    driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
-                    time.sleep(1.5)
-                text = driver.page_source
+                res = requests.get(current, headers=HEADERS, timeout=10)
+                text = res.text
+                soup = BeautifulSoup(text, "html.parser")
+
                 for pattern in patterns:
                     for match in re.findall(pattern, text, re.IGNORECASE):
                         m = match[0] if isinstance(match, tuple) else match
@@ -166,25 +157,20 @@ def run_scan():
                         print(f"\n   {api_type}  {live_str}\n      → {full}")
                         with open(live_txt, "a") as f:
                             f.write(f"{api_type}  [{live_str}]\n   {full}\n   Source: {current}\n\n")
+
+                if depth < max_depth:
+                    for tag in soup.find_all("a", href=True):
+                        href = urljoin(current, tag["href"])
+                        if (same_domain(href, url) and href not in visited
+                                and not any(href.endswith(x) for x in ['.jpg','.png','.pdf','.zip','.css','.ico','.svg'])):
+                            queue.append((href, depth + 1))
+
             except Exception:
                 pass
-            if depth < max_depth:
-                try:
-                    links = driver.find_elements(By.TAG_NAME, "a")[:150]
-                    for link in links:
-                        try:
-                            href = link.get_attribute("href")
-                            if (href and same_domain(href, url) and href not in visited
-                                    and not any(href.endswith(x) for x in ['.jpg','.png','.pdf','.zip','.css','.ico','.svg'])):
-                                queue.append((href, depth + 1))
-                        except:
-                            pass
-                except:
-                    pass
+
     finally:
         loading_done = True
         time.sleep(0.5)
-        driver.quit()
 
     if EXPORT_JSON:
         with open(json_file, "w") as f:
