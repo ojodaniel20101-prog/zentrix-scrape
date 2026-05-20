@@ -1,4 +1,4 @@
-#!/data/data/com.termux/files/usr/bin/python3
+#!/data/data/com.termux/files/usr/bin/python
 import time, sys, re, json, threading, os, csv
 from datetime import datetime
 from urllib.parse import urljoin, urlparse
